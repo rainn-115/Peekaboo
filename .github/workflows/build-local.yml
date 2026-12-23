@@ -1,0 +1,124 @@
+name: Build local-only macOS arm64 app
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - local-only-build
+    paths:
+      - "Peekaboo/**"
+      - "Peekaboo.xcodeproj/**"
+      - ".github/workflows/build-local.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-only-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate local-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'LOCAL_ONLY' Peekaboo.xcodeproj/project.pbxproj
+          grep -q 'com.raiinn.Peekaboo.local' Peekaboo.xcodeproj/project.pbxproj
+          if grep -q 'com.apple.developer.icloud' Peekaboo/PeekabooLocal.entitlements; then
+            echo "iCloud entitlement is still present" >&2
+            exit 1
+          fi
+          if grep -q 'aps-environment' Peekaboo/PeekabooLocal.entitlements; then
+            echo "Push entitlement is still present" >&2
+            exit 1
+          fi
+
+      - name: Show toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          xcodebuild -version
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Peekaboo.xcodeproj \
+            -scheme Peekaboo \
+            -configuration Local \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Ad-hoc sign
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Local/Peekaboo.app"
+          test -d "$APP"
+          codesign --force --deep --sign - \
+            --entitlements Peekaboo/PeekabooLocal.entitlements \
+            "$APP"
+
+      - name: Verify app
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Local/Peekaboo.app"
+          mkdir -p dist
+
+          lipo -info "$APP/Contents/MacOS/Peekaboo" | tee dist/arch.txt
+          grep -q 'arm64' dist/arch.txt
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | tee dist/codesign.txt
+          grep -q 'Signature=adhoc' dist/codesign.txt
+
+          codesign -d --entitlements :- "$APP" 2>/dev/null > dist/entitlements.plist
+          cat dist/entitlements.plist
+          if grep -qE 'com.apple.developer.icloud|aps-environment' dist/entitlements.plist; then
+            echo "Forbidden iCloud or push entitlement found" >&2
+            exit 1
+          fi
+
+          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw -o - "$APP/Contents/Info.plist")"
+          test "$BUNDLE_ID" = "com.raiinn.Peekaboo.local"
+          test "$(plutil -extract LSUIElement raw -o - "$APP/Contents/Info.plist")" = "true"
+
+          {
+            echo "commit=${GITHUB_SHA}"
+            echo "runner=$(uname -m)"
+            echo "bundle_id=${BUNDLE_ID}"
+            xcodebuild -version
+            lipo -info "$APP/Contents/MacOS/Peekaboo"
+          } > dist/build-info.txt
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Local/Peekaboo.app"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Peekaboo-local-arm64.zip
+          shasum -a 256 dist/Peekaboo-local-arm64.zip | tee dist/Peekaboo-local-arm64.zip.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Peekaboo-local-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

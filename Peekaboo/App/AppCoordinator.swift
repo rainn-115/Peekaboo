@@ -33,7 +33,7 @@ final class AppCoordinator {
             || environment["XCTestBundlePath"] != nil
 
         let settings = AppSettings()
-        #if DEBUG
+        #if DEBUG && !LOCAL_ONLY
         if !isUITesting && !isRunningTests {
             do {
                 try PersistenceController.initializeCloudKitDevelopmentSchemaIfNeeded()
@@ -45,6 +45,17 @@ final class AppCoordinator {
             }
         }
         #endif
+        #if LOCAL_ONLY
+        let container: ModelContainer
+        do {
+            container = try PersistenceController.makeContainer(
+                inMemory: isUITesting || isRunningTests,
+                cloudSyncEnabled: false
+            )
+        } catch {
+            fatalError("Unable to create the local SwiftData container (\(error))")
+        }
+        #else
         let container: ModelContainer
         do {
             container = try PersistenceController.makeContainer(
@@ -64,6 +75,7 @@ final class AppCoordinator {
                 )
             }
         }
+        #endif
 
         let store = TaskStore(container: container)
         let uiState = PanelUIState()

@@ -2,7 +2,11 @@ import Foundation
 import Security
 
 struct AgentAccessTokenStore {
+    #if LOCAL_ONLY
+    private let service = "com.raiinn.Peekaboo.local.agent-access"
+    #else
     private let service = "com.emanueledipietro.Peekaboo.agent-access"
+    #endif
     private let account = "mcp-bearer-token"
 
     func loadOrCreate() -> String {

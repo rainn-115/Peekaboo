@@ -61,9 +61,15 @@ final class DailyCleanupService {
 
     @discardableResult
     func performCleanup(at date: Date? = nil) -> Int {
+        #if LOCAL_ONLY
+        // Local-only builds keep completed history. Refresh still runs below,
+        // but destructive day-change cleanup is intentionally disabled.
+        return 0
+        #else
         let timestamp = date ?? now()
         let startOfToday = calendar().startOfDay(for: timestamp)
         return store.purgeCompleted(before: startOfToday)
+        #endif
     }
 
     private func cleanupAndReschedule() {

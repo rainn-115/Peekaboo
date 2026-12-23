@@ -151,7 +151,11 @@ struct SettingsView: View {
 
             Divider()
 
+            #if LOCAL_ONLY
+            localOnlySection
+            #else
             cloudSyncSection
+            #endif
 
             Divider()
 
@@ -205,6 +209,7 @@ struct SettingsView: View {
                 }
             }
 
+            #if !LOCAL_ONLY
             if let message = settings.cloudSyncStartupErrorMessage {
                 Divider()
 
@@ -222,6 +227,7 @@ struct SettingsView: View {
                         .help(message)
                 }
             }
+            #endif
 
             aboutFooter
         }
@@ -267,6 +273,17 @@ struct SettingsView: View {
         didCopyAgentSetupPrompt = true
     }
 
+    #if LOCAL_ONLY
+    private var localOnlySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Local-only build", systemImage: "internaldrive")
+                .font(.headline)
+            Text("Tasks are stored only on this Mac. iCloud sync and remote notifications are disabled in this build.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+    #else
     private var cloudSyncSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(store.cloudSyncStatus.title, systemImage: store.cloudSyncStatus.symbolName)
@@ -294,6 +311,7 @@ struct SettingsView: View {
             }
         }
     }
+    #endif
 
     @ViewBuilder
     private var agentServerStatus: some View {
